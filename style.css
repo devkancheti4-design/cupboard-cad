@@ -673,5 +673,5 @@ tr.rv-guess td{background:#FFF7D6}
 @media print{.ghstar{display:none}}
 /* embed mode: only the stage is shown (the boot block moves it to <body>) */
 body.embed{background:#DCDAD4;overflow:hidden}
-body.embed.neo{background:#0a0a0b}
+body.embed.neo{background:#DDDAD3}
 body.embed #stage::after{background:radial-gradient(120% 92% at 50% 44%, rgba(0,0,0,0) 50%, rgba(0,0,0,.34) 100%)}
