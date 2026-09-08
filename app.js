@@ -2055,18 +2055,21 @@ var GL=(function(){
   /* ── room extension handles: blue dots on the plate edges with live dimensions ── */
   var hGroup=null, hMeshes={}, hSprites={};
   function labelSprite(text){
-    var c=document.createElement("canvas"); c.width=256; c.height=80; var g=c.getContext("2d");
-    g.fillStyle="rgba(10,10,11,0.82)"; g.beginPath(); g.roundRect?g.roundRect(4,8,248,64,32):g.rect(4,8,248,64); g.fill();
-    g.fillStyle="#ffffff"; g.font="600 34px IBM Plex Mono, Menlo, monospace"; g.textAlign="center"; g.textBaseline="middle"; g.fillText(text,128,42);
+    /* the pill grows with the text so long labels ("DOUBLE BED 1500×1900") are never clipped */
+    var m=document.createElement("canvas").getContext("2d"); m.font="600 34px IBM Plex Mono, Menlo, monospace";
+    var tw=Math.ceil(m.measureText(text).width), cw=Math.max(256,tw+64);
+    var c=document.createElement("canvas"); c.width=cw; c.height=80; var g=c.getContext("2d");
+    g.fillStyle="rgba(10,10,11,0.82)"; g.beginPath(); g.roundRect?g.roundRect(4,8,cw-8,64,32):g.rect(4,8,cw-8,64); g.fill();
+    g.fillStyle="#ffffff"; g.font="600 34px IBM Plex Mono, Menlo, monospace"; g.textAlign="center"; g.textBaseline="middle"; g.fillText(text,cw/2,42);
     var t=new THREE.CanvasTexture(c); t.encoding=THREE.sRGBEncoding;
-    var s=new THREE.Sprite(new THREE.SpriteMaterial({map:t,transparent:true,depthTest:false})); s.scale.set(760,238,1); s.renderOrder=999; return s;
+    var s=new THREE.Sprite(new THREE.SpriteMaterial({map:t,transparent:true,depthTest:false})); s.scale.set(760*cw/256,238,1); s.renderOrder=999; return s;
   }
   function handlesSet(list,bed){
     if(!ok) return;
     if(!hGroup){ hGroup=new THREE.Group(); scene.add(hGroup); }
     while(hGroup.children.length) hGroup.remove(hGroup.children[0]);
     hMeshes={}; hSprites={};
-    if(bed){ var bs=labelSprite(bed.name+" "+bed.w+"×"+bed.l); bs.position.set(bed.x,320,bed.z); bs.scale.set(1100,344,1); hGroup.add(bs); }
+    if(bed){ var bs=labelSprite(bed.name+" "+bed.w+"×"+bed.l); bs.position.set(bed.x,320,bed.z); bs.scale.multiplyScalar(1.15); hGroup.add(bs); }
     (list||[]).forEach(function(h){
       var dot=new THREE.Mesh(new THREE.SphereGeometry(75,24,18),new THREE.MeshBasicMaterial({color:0x2f5cff}));
       var core=new THREE.Mesh(new THREE.SphereGeometry(32,16,12),new THREE.MeshBasicMaterial({color:0xffffff}));
@@ -2255,7 +2258,7 @@ var GL=(function(){
     });
     return out;
   }
-  return {init:init,show:show,frame:frame,apply:apply,debug:debug,toggleAll:toggleAll,settle:settle,pick:pick,pickPanel:pickPanel,clearSelect:function(){ clearSelect(); render(); },fxInit:fxInit,fxToggle:fxToggle,handlesSet:handlesSet,plateSet:plateSet,handleAt:handleAt,floorPoint:floorPoint,thumb:thumb,snapshot:snapshot,explode:explode,assemble:assemble,get exploded(){ return xT>0.5; },get fx(){ return !!composer; },lights:function(){ var n=[]; if(scene) scene.traverse(function(o){ if(o.isLight) n.push(o.type+":"+o.intensity); }); return n; },get ok(){ return ok; }};
+  return {init:init,show:show,frame:frame,apply:apply,debug:debug,toggleAll:toggleAll,settle:settle,pick:pick,pickPanel:pickPanel,clearSelect:function(){ clearSelect(); render(); },fxInit:fxInit,fxToggle:fxToggle,setDoors:function(t){ for(var id in doors){ var d=doors[id]; d.t=Math.max(0,Math.min(1,t))*(d.target||1); if(!d.target){ d.req=1; resolve(); d.t=Math.max(0,Math.min(1,t))*d.target; } applyDoor(d); } render(); },setExplode:function(t){ if(!xItems) explodeSetup(); xT=t; xSet(t); },handlesSet:handlesSet,plateSet:plateSet,handleAt:handleAt,floorPoint:floorPoint,thumb:thumb,snapshot:snapshot,explode:explode,assemble:assemble,get exploded(){ return xT>0.5; },get fx(){ return !!composer; },lights:function(){ var n=[]; if(scene) scene.traverse(function(o){ if(o.isLight) n.push(o.type+":"+o.intensity); }); return n; },get ok(){ return ok; }};
 })();
 
 /* ═══════════════════════════════════════════════════════════════
