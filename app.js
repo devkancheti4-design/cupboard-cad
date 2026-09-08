@@ -1241,13 +1241,13 @@ var NEO_ROOMS=[
     {type:"wardrobe",style:/^Light Oak Scandi$/,fmt:/^Walk-in 3000 · open$/,wall:"back",off:0,label:"Wardrobe wall"},
     {type:"bookshelf",style:/^Nordic Oak$/,fmt:/^1200 × 2100$/,wall:"left",off:700,label:"Shelving"},
     {type:"dresser",style:/^Walnut Floating · Rect LED$/,fmt:/^1200 · floating · round mirror$/,wall:"right",off:700,label:"Dressing unit"}]},
-  {id:"kitchenL", name:"L-shape Kitchen",       W:4900,D:3600, blurb:"Sage base, oak wall units, oven tower and dishwasher.", units:[
+  {id:"kitchenL",extend:false, name:"L-shape Kitchen",       W:4900,D:3600, blurb:"Sage base, oak wall units, oven tower and dishwasher.", units:[
     {type:"kitchen",style:/^Sage & Oak$/,fmt:/^L-shape 3600 \+ 3000 · oven tower$/,wall:"back",off:0,label:"Kitchen"}]},
-  {id:"island",   name:"Island Kitchen",        W:4900,D:4400, blurb:"Handleless white L with a waterfall island.", units:[
+  {id:"island",extend:false,   name:"Island Kitchen",        W:4900,D:4400, blurb:"Handleless white L with a waterfall island.", units:[
     {type:"kitchen",style:/^Handleless White Matte$/,fmt:/^L \+ island 3600 \+ 2400 · 1800$/,wall:"back",off:0,label:"Kitchen"}]},
-  {id:"galley",   name:"Parallel Kitchen",      W:3800,D:3600, blurb:"Charcoal and walnut galley with loft units.", units:[
+  {id:"galley",extend:false,   name:"Parallel Kitchen",      W:3800,D:3600, blurb:"Charcoal and walnut galley with loft units.", units:[
     {type:"kitchen",style:/^Charcoal & Walnut$/,fmt:/^Parallel 3600 \+ 3600 · loft$/,wall:"back",off:0,label:"Kitchen"}]},
-  {id:"ukitchen", name:"U-shape Kitchen",       W:4900,D:3600, blurb:"Macchiato and coffee U with oven tower and lofts.", units:[
+  {id:"ukitchen",extend:false, name:"U-shape Kitchen",       W:4900,D:3600, blurb:"Macchiato and coffee U with oven tower and lofts.", units:[
     {type:"kitchen",style:/^Macchiato & Coffee$/,fmt:/^U-shape 3600 \+ 3000 \+ 3000 · oven tower$/,wall:"back",off:0,label:"Kitchen"}]},
   {id:"mediawall",name:"Living Room · Media Wall",W:4800,D:4000, blurb:"Fluted walnut wall, smoked-glass towers, 75-inch screen.", units:[
     {type:"tv",style:/^Smoked Glass Towers · Walnut$/,fmt:/^3000 · media wall · 75in$/,wall:"back",off:0,label:"Media wall"}]},
@@ -1279,16 +1279,52 @@ var NEO_FINISHES=[
   {id:"sage",    name:"Sage Matte",        shutter:"MDF 7701",carcass:"MDF 1135",dstyle:"slab",   handle:"jprof",fin:"nickel"},
   {id:"charcoal",name:"Charcoal Matte",    shutter:"MDF 7702",carcass:"MDF 5501",dstyle:"slab",   handle:"gola", fin:"black"},
   {id:"gloss",   name:"Gloss White",       shutter:"MDF 6601",carcass:"MDF 1135",dstyle:"slab",   handle:"gprof",fin:"nickel"},
+  {id:"white",   name:"White Matte · handleless",shutter:"MDF 1135",carcass:"MDF 1135",dstyle:"slab",handle:"none",fin:"nickel"},
   {id:"glass",   name:"Fluted Glass · Black",shutter:"MDF 1135",carcass:"MDF 1135",dstyle:"aluglass",tint:"fluted",frame:"black",handle:"none",fin:"black"}
 ];
-var ROOM={id:null,def:null,units:[],walls:false};
+var ROOM={id:null,def:null,units:[],walls:false,extW:0,extD:0,handles:true};
+function roomExtendable(){ return !!(ROOM.def && ROOM.def.extend!==false); }
+/* the floor plate: anchored at the back-left corner so the furniture never moves when the room grows */
+function roomPlateSpec(){
+  var def=ROOM.def, W=def.W, D=def.D, eW=ROOM.extW||W, eD=ROOM.extD||D;
+  return {x:-W/2+eW/2,y:-12,z:-D/2+eD/2,w:eW,h:10,d:eD,mat:"floor",tile:1200,plate:true,noFrame:(eW===W&&eD===D)};
+}
+function roomHandles(){
+  var def=ROOM.def, W=def.W, D=def.D, eW=ROOM.extW||W, eD=ROOM.extD||D;
+  return [{id:"w",x:-W/2+eW,y:60,z:-D/2+eD/2,label:eW+" mm"},{id:"d",x:-W/2+eW/2,y:60,z:-D/2+eD,label:eD+" mm"}];
+}
+var BEDS={single:{w:900,l:1900,name:"SINGLE BED"},double:{w:1500,l:1900,name:"DOUBLE BED"},queen:{w:1600,l:2000,name:"QUEEN BED"},king:{w:1800,l:2000,name:"KING BED"}};
+function roomBrief(b){
+  b=b||{}; if(!ROOM.def) return;
+  var def=ROOM.def;
+  if(b.exclude && b.exclude.length){ ROOM.units.forEach(function(r){ r.on=!b.exclude.some(function(x){ return r.label.toLowerCase().indexOf(String(x).toLowerCase())>=0; }); }); }
+  if(b.include && b.include.length){ ROOM.units.forEach(function(r){ if(b.include.some(function(x){ return r.label.toLowerCase().indexOf(String(x).toLowerCase())>=0; })) r.on=true; }); }
+  if(b.minimal){ roomFinish("white"); ROOM.finish="white"; } else if(b.finish){ roomFinish(b.finish); ROOM.finish=b.finish; }
+  ROOM.bed=null;
+  if(b.bed && BEDS[b.bed] && roomExtendable()){
+    var bd=BEDS[b.bed];
+    /* the bed sits centred, its head against the furniture line at the back, with 600 walkways */
+    var backD=0; ROOM.units.forEach(function(r){ if(r.on && r.spec.wall==="back") backD=Math.max(backD,(r.u.ctype==="kitchen")?580:(r.u.D||450)); });
+    var sideW=0; ROOM.units.forEach(function(r){ if(r.on && r.spec.wall!=="back") sideW=Math.max(sideW,(r.u.D||450)); });
+    var needD=backD+80+bd.l+700, needW=bd.w+2*(sideW+700);
+    ROOM.extW=Math.max(ROOM.extW||def.W,Math.round(needW/50)*50); ROOM.extD=Math.max(ROOM.extD||def.D,Math.round(needD/50)*50);
+    ROOM.bed={w:bd.w,l:bd.l,name:bd.name,x:-def.W/2+(ROOM.extW)/2,z:-def.D/2+backD+80+bd.l/2};
+  }
+  ROOM.brief=b;
+}
+function roomResize(id,val){
+  var def=ROOM.def; if(!def) return;
+  if(id==="w") ROOM.extW=Math.max(def.W,Math.min(12000,Math.round(val/50)*50));
+  else ROOM.extD=Math.max(def.D,Math.min(12000,Math.round(val/50)*50));
+  if(GL.ok){ GL.plateSet(roomPlateSpec()); GL.handlesSet(roomHandles(),ROOM.bed); }
+}
 function findPreset(type,styleRe,fmtRe){
   var list=presetsFor(type);
   return list.filter(function(p){ return styleRe.test(p.style.name)&&fmtRe.test(p.fmt.label); })[0]||null;
 }
 function roomBuild(id){
   var def=NEO_ROOMS.filter(function(r){ return r.id===id; })[0]||NEO_ROOMS[0];
-  ROOM.id=def.id; ROOM.def=def; ROOM.units=[]; ROOM.missing=[];
+  ROOM.id=def.id; ROOM.def=def; ROOM.units=[]; ROOM.missing=[]; ROOM.extW=def.W; ROOM.extD=def.D; ROOM.bed=null; ROOM.brief=null;
   def.units.forEach(function(spec){
     var p=findPreset(spec.type,spec.style,spec.fmt);
     if(!p){ ROOM.missing.push(spec.label+" ("+spec.type+")"); p=presetsFor(spec.type)[0]; }
@@ -1343,7 +1379,15 @@ function layoutRoom(){
       out.push(lay);
     });
   });
-  if(!ROOM.walls) return out;                                              /* open stage: shadows fall on the studio floor */
+  if(!ROOM.walls){                                                         /* open stage */
+    if(roomExtendable()){
+      var P={boxes:[roomPlateSpec()],handles:[],rods:[],transform:null};
+      if(ROOM.bed){ P.boxes.push({x:ROOM.bed.x,y:-2,z:ROOM.bed.z,w:ROOM.bed.w,h:14,d:ROOM.bed.l,mat:"bedmark",bed:true,noFrame:false});
+                    P.boxes.push({x:ROOM.bed.x,y:12,z:ROOM.bed.z-ROOM.bed.l/2+140,w:ROOM.bed.w-80,h:12,d:220,mat:"bedhead",noFrame:true}); }
+      out.push(P);
+    }
+    return out;
+  }
   var R={boxes:[],handles:[],rods:[],transform:null};
   R.boxes.push({x:0,y:-13,z:0,w:W+600,h:12,d:D+600,mat:"floor",tile:1200,noFrame:true});
   R.boxes.push({plane:true,x:0,y:0,z:-D/2,w:W,h:3000,ry:0,mat:"wall",noFrame:true});
@@ -1369,6 +1413,7 @@ function roomStats(){
     st.units++; st.panels+=q; st.sft+=s; st.boards+=Math.ceil(s/32);
   });
   st.sft=Math.round(st.sft*10)/10;
+  if(ROOM.def){ st.roomW=ROOM.extW||ROOM.def.W; st.roomD=ROOM.extD||ROOM.def.D; st.baseW=ROOM.def.W; st.baseD=ROOM.def.D; st.extendable=roomExtendable(); st.bed=ROOM.bed?ROOM.bed.name+" "+ROOM.bed.w+" × "+ROOM.bed.l:null; st.finish=ROOM.finish||null; }
   return st;
 }
 
@@ -1400,6 +1445,7 @@ function buildScene(){
   MID=(u0.H+(u0.loft?u0.loftH+2:0)+(u0.elev||0))/2;
   var L=sceneLayouts();
   if(GL.ok) GL.show(L); else cssRender(L,u0);
+  if(GL.ok && ROOM.id) GL.handlesSet((ROOM.handles && roomExtendable() && !ROOM.walls)?roomHandles():[],ROOM.bed);
   camApply();
 }
 
@@ -1433,14 +1479,14 @@ var GL=(function(){
     var s=new THREE.Scene(), geo=new THREE.BoxGeometry(1,1,1);
     var room=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({side:THREE.BackSide,color:0xffffff,roughness:0.92,metalness:0}));
     room.scale.set(9000,9000,9000); s.add(room);
-    var pl=new THREE.PointLight(0xffffff,2.2,30000,2); pl.position.set(0,4000,0); s.add(pl);
+    var pl=new THREE.PointLight(0xffffff,1.1,30000,2); pl.position.set(0,4000,0); s.add(pl);
     function box(x,y,z,sx,sy,sz,k,col){ var m=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({color:col||0xffffff})); m.material.color.multiplyScalar(k); m.position.set(x,y,z); m.scale.set(sx,sy,sz); s.add(m); }
-    box(-2600,4400,1900, 1500,80,1500, 14);
-    box( 2300,4400,-1300,1200,80,1200, 9);
-    box(-4490,1900,300, 80,2400,3000, 11, 0xfff1dd);
-    box( 4490,1600,-900, 80,1500,1800, 5, 0xdce6f7);
-    box( 0,4490,-3200, 2800,80,900, 7);
-    box( 0,-4490,0, 6000,80,6000, 1.2, 0xe9e3d8);
+    box(-2600,4400,1900, 1500,80,1500, 6.5);
+    box( 2300,4400,-1300,1200,80,1200, 4);
+    box(-4490,1900,300, 80,2400,3000, 5, 0xfff1dd);
+    box( 4490,1600,-900, 80,1500,1800, 2.5, 0xdce6f7);
+    box( 0,4490,-3200, 2800,80,900, 3);
+    box( 0,-4490,0, 6000,80,6000, 0.7, 0xe9e3d8);
     return s;
   }
   function init(){
@@ -1450,7 +1496,7 @@ var GL=(function(){
     renderer.setPixelRatio(Math.min(2,window.devicePixelRatio||1));
     renderer.outputEncoding=THREE.sRGBEncoding;
     renderer.toneMapping=THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure=1.02;
+    renderer.toneMappingExposure=(NEO||FX)?0.96:1.02;
     renderer.shadowMap.enabled=true;
     renderer.shadowMap.type=THREE.PCFSoftShadowMap;
     renderer.domElement.id="gl";
@@ -1460,7 +1506,8 @@ var GL=(function(){
     camera=new THREE.PerspectiveCamera(24,1,120,80000);
     target=new THREE.Vector3();
     pmrem=new THREE.PMREMGenerator(renderer);
-    scene.environment=(NEO||FX)?pmrem.fromScene(makeRoomScene(),0.04).texture:pmrem.fromEquirectangular(makeEnv()).texture;
+    /* fromScene defaults to near/far 0.1–100: the light room is 9 m across, so pass real planes or it bakes black */
+    scene.environment=(NEO||FX)?pmrem.fromScene(makeRoomScene(),0.04,10,30000).texture:pmrem.fromEquirectangular(makeEnv()).texture;
     if(EMBED) camera.far=40000;
     keyL=new THREE.DirectionalLight(0xfff3e4,NEO?1.55:1.45);
     keyL.position.set(-1700,3400,2700); keyL.castShadow=true;
@@ -1565,6 +1612,8 @@ var GL=(function(){
       case "metaldark": m=new THREE.MeshStandardMaterial({color:0x5c6064,metalness:1,roughness:0.35,envMapIntensity:1.2}); break;
       case "alublack": m=new THREE.MeshStandardMaterial({color:0x202225,metalness:0.8,roughness:0.42,envMapIntensity:0.9}); break;
       case "led":    m=new THREE.MeshBasicMaterial({color:0xFFE6B8}); break;
+      case "bedmark":m=new THREE.MeshBasicMaterial({color:0x2f5cff,transparent:true,opacity:0.16}); break;
+      case "bedhead":m=new THREE.MeshBasicMaterial({color:0x2f5cff,transparent:true,opacity:0.32}); break;
       case "steel":  m=new THREE.MeshStandardMaterial({color:0xC9CCCF,metalness:1,roughness:0.38,envMapIntensity:1.1}); break;
       case "hob":    m=new THREE.MeshPhysicalMaterial({color:0x0b0b0e,roughness:0.06,metalness:0,clearcoat:1,clearcoatRoughness:0.05,envMapIntensity:1.3}); break;
       case "tile":   m=tileMat(); break;
@@ -1894,7 +1943,7 @@ var GL=(function(){
       if(box.isEmpty()) return;
       var c=box.getCenter(new THREE.Vector3()), size=box.getSize(new THREE.Vector3()), cl=g.worldToLocal(c.clone());
       g.children.forEach(function(o){
-        if(o.userData.noFrame) return;
+        if(o.userData.noFrame || (o.userData.box && o.userData.box.plate)) return;
         var ob=new THREE.Box3().setFromObject(o); if(ob.isEmpty()) return;
         var oc=g.worldToLocal(ob.getCenter(new THREE.Vector3()));
         var dir=new THREE.Vector3((oc.x-cl.x)/Math.max(1,size.x)*1100,(oc.y-cl.y)/Math.max(1,size.y)*600,(oc.z-cl.z)/Math.max(1,size.z)*900+320);
@@ -2000,6 +2049,56 @@ var GL=(function(){
     resolve(); kick(); return allOpen;
   }
   var ray=null, ndc=null, selected=null, selectedMats=null;
+  /* ── room extension handles: blue dots on the plate edges with live dimensions ── */
+  var hGroup=null, hMeshes={}, hSprites={};
+  function labelSprite(text){
+    var c=document.createElement("canvas"); c.width=256; c.height=80; var g=c.getContext("2d");
+    g.fillStyle="rgba(10,10,11,0.82)"; g.beginPath(); g.roundRect?g.roundRect(4,8,248,64,32):g.rect(4,8,248,64); g.fill();
+    g.fillStyle="#ffffff"; g.font="600 34px IBM Plex Mono, Menlo, monospace"; g.textAlign="center"; g.textBaseline="middle"; g.fillText(text,128,42);
+    var t=new THREE.CanvasTexture(c); t.encoding=THREE.sRGBEncoding;
+    var s=new THREE.Sprite(new THREE.SpriteMaterial({map:t,transparent:true,depthTest:false})); s.scale.set(760,238,1); s.renderOrder=999; return s;
+  }
+  function handlesSet(list,bed){
+    if(!ok) return;
+    if(!hGroup){ hGroup=new THREE.Group(); scene.add(hGroup); }
+    while(hGroup.children.length) hGroup.remove(hGroup.children[0]);
+    hMeshes={}; hSprites={};
+    if(bed){ var bs=labelSprite(bed.name+" "+bed.w+"×"+bed.l); bs.position.set(bed.x,320,bed.z); bs.scale.set(1100,344,1); hGroup.add(bs); }
+    (list||[]).forEach(function(h){
+      var dot=new THREE.Mesh(new THREE.SphereGeometry(75,24,18),new THREE.MeshBasicMaterial({color:0x2f5cff}));
+      var core=new THREE.Mesh(new THREE.SphereGeometry(32,16,12),new THREE.MeshBasicMaterial({color:0xffffff}));
+      dot.add(core); dot.position.set(h.x,h.y,h.z); dot.userData.handle=h.id; dot.renderOrder=998; dot.material.depthTest=false; core.material.depthTest=false; core.renderOrder=999;
+      hGroup.add(dot); hMeshes[h.id]=dot;
+      var sp=labelSprite(h.label); sp.position.set(h.x,h.y+330,h.z); hGroup.add(sp); hSprites[h.id]=sp;
+    });
+    render();
+  }
+  function plateSet(spec){
+    if(!ok) return;
+    var old=null; root.traverse(function(o){ if(o.isMesh && o.userData.box && o.userData.box.plate) old=o; });
+    var m=boxMesh(spec);
+    if(old){ old.parent.add(m); old.parent.remove(old); old.geometry.dispose(); } else root.add(m);
+    render();
+  }
+  function handleAt(clientX,clientY){
+    if(!ok || !hGroup || !hGroup.children.length) return null;
+    if(!ray){ ray=new THREE.Raycaster(); ndc=new THREE.Vector2(); }
+    var r=stage.getBoundingClientRect();
+    ndc.set(((clientX-r.left)/r.width)*2-1, -((clientY-r.top)/r.height)*2+1);
+    ray.setFromCamera(ndc,camera);
+    var hits=ray.intersectObjects(Object.keys(hMeshes).map(function(k){ return hMeshes[k]; }),true);
+    for(var i=0;i<hits.length;i++){ var o=hits[i].object; while(o && !o.userData.handle) o=o.parent; if(o) return o.userData.handle; }
+    return null;
+  }
+  var floorPlane=null, hitV=null;
+  function floorPoint(clientX,clientY){
+    if(!ray){ ray=new THREE.Raycaster(); ndc=new THREE.Vector2(); }
+    if(!floorPlane){ floorPlane=new THREE.Plane(new THREE.Vector3(0,1,0),0); hitV=new THREE.Vector3(); }
+    var r=stage.getBoundingClientRect();
+    ndc.set(((clientX-r.left)/r.width)*2-1, -((clientY-r.top)/r.height)*2+1);
+    ray.setFromCamera(ndc,camera);
+    return ray.ray.intersectPlane(floorPlane,hitV)?{x:hitV.x,z:hitV.z}:null;
+  }
   var PART_NAMES={side:"Side panel",flat:"Shelf / top / bottom",back:"Back panel",vp:"Vertical partition",front:"Shutter / front",drawerbox:"Drawer box",wall:"Wall"};
   var MAT_NAMES={kick:"Plinth / kick",hob:"Glass screen",steel:"Appliance body",metal:"Metal fitting",nickel:"Hinge",alublack:"Aluminium profile",black:"Black profile",brass:"Brass profile",mirror:"Mirror",led:"LED profile light",tile:"Tile backsplash",reveal:"Reveal",cane:"Cane panel",paint:"Painted steel"};
   function describe(m){
@@ -2033,7 +2132,7 @@ var GL=(function(){
     for(var i=0;i<hits.length;i++){
       var o=hits[i].object;
       if(!o.isMesh || o.userData.noFrame || !o.userData.box) continue;
-      if(o.userData.box.mat==="reveal") continue;
+      if(o.userData.box.mat==="reveal" || o.userData.box.plate || o.userData.box.bed || o.userData.box.mat==="bedhead") continue;
       if(selected===o){ clearSelect(); render(); return null; }
       highlight(o); render(); return describe(o);
     }
@@ -2062,6 +2161,7 @@ var GL=(function(){
     root.updateMatrixWorld(true);
     root.traverse(function(o){ if(o.isMesh && !o.userData.noFrame) box.expandByObject(o); });
     if(box.isEmpty()) return;
+    if(box.max.y-box.min.y<100) box.max.y=box.min.y+1500;
     var size=box.getSize(new THREE.Vector3()), c=box.getCenter(new THREE.Vector3());
     target.copy(c);
     if(keyL){
@@ -2152,7 +2252,7 @@ var GL=(function(){
     });
     return out;
   }
-  return {init:init,show:show,frame:frame,apply:apply,debug:debug,toggleAll:toggleAll,settle:settle,pick:pick,pickPanel:pickPanel,clearSelect:function(){ clearSelect(); render(); },fxInit:fxInit,fxToggle:fxToggle,thumb:thumb,snapshot:snapshot,explode:explode,assemble:assemble,get exploded(){ return xT>0.5; },get fx(){ return !!composer; },lights:function(){ var n=[]; if(scene) scene.traverse(function(o){ if(o.isLight) n.push(o.type+":"+o.intensity); }); return n; },get ok(){ return ok; }};
+  return {init:init,show:show,frame:frame,apply:apply,debug:debug,toggleAll:toggleAll,settle:settle,pick:pick,pickPanel:pickPanel,clearSelect:function(){ clearSelect(); render(); },fxInit:fxInit,fxToggle:fxToggle,handlesSet:handlesSet,plateSet:plateSet,handleAt:handleAt,floorPoint:floorPoint,thumb:thumb,snapshot:snapshot,explode:explode,assemble:assemble,get exploded(){ return xT>0.5; },get fx(){ return !!composer; },lights:function(){ var n=[]; if(scene) scene.traverse(function(o){ if(o.isLight) n.push(o.type+":"+o.intensity); }); return n; },get ok(){ return ok; }};
 })();
 
 /* ═══════════════════════════════════════════════════════════════
@@ -2685,8 +2785,21 @@ function camApply(){
     }
     camApply();
   });
-  var downAt=null;
-  stage.addEventListener("pointerdown",function(e){ downAt={x:e.clientX,y:e.clientY,t:Date.now()}; },true);
+  var downAt=null, hDrag=null;
+  stage.addEventListener("pointerdown",function(e){
+    downAt={x:e.clientX,y:e.clientY,t:Date.now()};
+    if(ROOM.id && GL.ok){ var h=GL.handleAt(e.clientX,e.clientY); if(h){ hDrag=h; e.stopImmediatePropagation(); e.preventDefault(); stage.setPointerCapture(e.pointerId); stage.classList.add("grab"); } }
+  },true);
+  stage.addEventListener("pointermove",function(e){
+    if(!hDrag) return; e.stopImmediatePropagation();
+    var p=GL.floorPoint(e.clientX,e.clientY); if(!p) return;
+    var def=ROOM.def; if(hDrag==="w") roomResize("w",p.x+def.W/2); else roomResize("d",p.z+def.D/2);
+  },true);
+  stage.addEventListener("pointerup",function(e){
+    if(!hDrag) return; hDrag=null; e.stopImmediatePropagation(); stage.classList.remove("grab"); downAt=null;
+    try{ stage.releasePointerCapture(e.pointerId); }catch(err){}
+    if(EMBED) roomReport();
+  },true);
   function up(e){
     delete pts[e.pointerId]; lastD=0;
     if(!Object.keys(pts).length) stage.classList.remove("grab");
@@ -4418,7 +4531,7 @@ function spin(on){ spinOn=on; if(!on) return; var t0=performance.now(); (functio
 function postUp(msg){ try{ (window.parent!==window?window.parent:window).postMessage(Object.assign({src:"cupboard-cad"},msg),"*"); }catch(e){} }
 function roomReport(){ postUp({event:"stats",stats:roomStats(),room:ROOM.id,finish:ROOM.finish||null,missing:ROOM.missing}); }
 if(PARAMS.get("embed")==="1"){
-  EMBED=true; NEO=PARAMS.get("theme")==="neo"; ROOM.walls=PARAMS.get("walls")==="1";
+  EMBED=true; NEO=PARAMS.get("theme")==="neo"; ROOM.walls=PARAMS.get("walls")==="1"; ROOM.handles=PARAMS.get("handles")!=="0";
   document.body.classList.add("embed"); if(NEO) document.body.classList.add("neo");
   roomBuild(PARAMS.get("room")||"master");
   var stEl=$("#stage");
@@ -4429,6 +4542,8 @@ if(PARAMS.get("embed")==="1"){
     var m=ev.data||{}; if(!m||typeof m!=="object"||!m.cmd) return;
     switch(m.cmd){
       case "room":    roomBuild(m.id); if(m.finish) roomFinish(m.finish); ROOM.finish=m.finish||null; buildScene(); fit(); camApply(); roomReport(); break;
+      case "extend":  if(m.w) roomResize("w",m.w); if(m.d) roomResize("d",m.d); fit(); camApply(); roomReport(); break;
+      case "brief":   roomBrief(m.brief||m); buildScene(); cam.yaw=-32; cam.pitch=-16; cam.zoom=-0.04; fit(); camApply(); roomReport(); break;
       case "finish":  roomFinish(m.id); buildScene(); fit(); camApply(); roomReport(); break;
       case "restyle": if(roomRestyle(m.index,m.style)){ if(ROOM.finish) roomFinish(ROOM.finish); buildScene(); fit(); camApply(); } roomReport(); break;
       case "units":   (m.on||[]).forEach(function(v,i){ if(ROOM.units[i]) ROOM.units[i].on=!!v; }); buildScene(); fit(); camApply(); roomReport(); break;
