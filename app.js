@@ -1322,8 +1322,11 @@ function findPreset(type,styleRe,fmtRe){
   var list=presetsFor(type);
   return list.filter(function(p){ return styleRe.test(p.style.name)&&fmtRe.test(p.fmt.label); })[0]||null;
 }
+function asRe(v){ if(v instanceof RegExp) return v; if(typeof v==="string"){ if(v.length>2 && v[0]==="/" && v[v.length-1]==="/") return new RegExp(v.slice(1,-1)); return new RegExp("^"+v.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+"$"); } return /./; }
 function roomBuild(id){
-  var def=NEO_ROOMS.filter(function(r){ return r.id===id; })[0]||NEO_ROOMS[0];
+  var def=(id && typeof id==="object")
+    ? Object.assign({id:id.id||"custom",name:id.name||"Custom room",W:id.W||4000,D:id.D||3600,extend:id.extend!==false},id,{units:(id.units||[]).map(function(u){ return Object.assign({},u,{style:asRe(u.style),fmt:asRe(u.fmt)}); })})
+    : (NEO_ROOMS.filter(function(r){ return r.id===id; })[0]||NEO_ROOMS[0]);
   ROOM.id=def.id; ROOM.def=def; ROOM.units=[]; ROOM.missing=[]; ROOM.extW=def.W; ROOM.extD=def.D; ROOM.bed=null; ROOM.brief=null;
   def.units.forEach(function(spec){
     var p=findPreset(spec.type,spec.style,spec.fmt);
@@ -4475,7 +4478,7 @@ function autosize(i){
     if(k==="cust"||k==="order") renderElev();
   });
 });
-window.__cc={cam:cam,camApply:camApply,setView:setView,gl:GL,rooms:NEO_ROOMS,roomBuild:roomBuild,roomFinish:roomFinish,roomStats:roomStats,room:ROOM,tour:tour,spin:spin,handleFile:handleFile,applyPreset:applyPreset,presetsFor:presetsFor,layouts:sceneLayouts,unit:U,presetUnit:presetUnit,audit:auditPresets,pdfToLines:pdfToLines,importLines:importLines,thumbErrors:thumbErrors,thumbLog:thumbLog};
+window.__cc={cam:cam,camApply:camApply,setView:setView,gl:GL,rooms:NEO_ROOMS,roomBuild:roomBuild,roomFinish:roomFinish,roomBrief:roomBrief,roomResize:roomResize,roomStats:roomStats,room:ROOM,finishes:NEO_FINISHES,tour:tour,spin:spin,handleFile:handleFile,applyPreset:applyPreset,presetsFor:presetsFor,layouts:sceneLayouts,unit:U,presetUnit:presetUnit,audit:auditPresets,pdfToLines:pdfToLines,importLines:importLines,thumbErrors:thumbErrors,thumbLog:thumbLog};
 /* present mode: rail hidden, slow turntable — for showing a customer */
 var presenting=false;
 (function(){
@@ -4541,7 +4544,8 @@ if(PARAMS.get("embed")==="1"){
   window.addEventListener("message",function(ev){
     var m=ev.data||{}; if(!m||typeof m!=="object"||!m.cmd) return;
     switch(m.cmd){
-      case "room":    roomBuild(m.id); if(m.finish) roomFinish(m.finish); ROOM.finish=m.finish||null; buildScene(); fit(); camApply(); roomReport(); break;
+      case "room":    roomBuild(m.def||m.id); if(m.finish) roomFinish(m.finish); ROOM.finish=m.finish||null; buildScene(); fit(); camApply(); roomReport(); break;
+      case "catalogue": postUp({event:"catalogue",types:CTYPES.map(function(t){ return {id:t.id,label:t.label,styles:stylesFor(t.id).map(function(s){ return s.name; }),formats:formatsFor(t.id).map(function(f){ return f.label; })}; })}); break;
       case "extend":  if(m.w) roomResize("w",m.w); if(m.d) roomResize("d",m.d); fit(); camApply(); roomReport(); break;
       case "brief":   roomBrief(m.brief||m); buildScene(); cam.yaw=-32; cam.pitch=-16; cam.zoom=-0.04; fit(); camApply(); roomReport(); break;
       case "finish":  roomFinish(m.id); buildScene(); fit(); camApply(); roomReport(); break;
