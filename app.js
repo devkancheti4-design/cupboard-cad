@@ -2244,14 +2244,15 @@ var GL=(function(){
     tRoot=new THREE.Group(); tScene.add(tRoot);
     return true;
   }
-  function snapshot(w,h){
+  function snapshot(w,h,bg){
     if(!ok) return null;
     var cv=renderer.domElement, pr=renderer.getPixelRatio(), cw=cv.width/pr, ch=cv.height/pr;
     renderer.setPixelRatio(1); renderer.setSize(w,h,false); camera.aspect=w/h; camera.updateProjectionMatrix();
-    renderer.setClearColor(0xE6E4DF,1); fxResize(); render();
+    renderer.setClearColor(bg!=null?bg:0xE6E4DF,1); fxResize(); render();
     var url=null; try{ url=cv.toDataURL("image/jpeg",0.88); }catch(err){}
     renderer.setClearColor(0x000000,0);
     renderer.setPixelRatio(pr); renderer.setSize(cw,ch,false); fxResize(); camera.aspect=cw/ch; camera.updateProjectionMatrix();
+    render();   /* repaint the live view, or it stays blank until the next interaction */
     return url;
   }
   function thumb(u){
@@ -4598,6 +4599,7 @@ if(PARAMS.get("embed")==="1"){
       case "reset":   tour(false); spin(false); if(GL.ok&&GL.exploded) GL.explode(false); GL.clearSelect(); cam.yaw=ROOM.walls?-12:-30; cam.pitch=ROOM.walls?-8:-9; cam.zoom=0.06; fit(); camApply(); break;
       case "deselect":if(GL.ok) GL.clearSelect(); break;
       case "stats":   roomReport(); break;
+      case "snapshot":postUp({event:"snapshot",id:m.id||null,url:GL.ok?GL.snapshot(Math.min(2400,m.w||960),Math.min(2400,m.h||720),/^#[0-9a-f]{6}$/i.test(m.bg||"")?parseInt(m.bg.slice(1),16):null):null}); break;
     }
   });
   stEl.addEventListener("pointerdown",function(){ tourOn=false; spinOn=false; },true);
