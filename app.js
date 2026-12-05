@@ -459,7 +459,19 @@ function handleFromDesign(d){
 var world=$("#world"), stage=$("#stage");
 var cam={yaw:-26,pitch:-7,zoom:0}, scale=0.28, MID=0;
 /* embed / cinematic flags — set from the URL before the renderer starts (see the boot block) */
-var EMBED=false, NEO=false, FX=false;   /* FX = post-processing (ambient occlusion + SMAA) */
+var EMBED=false, NEO=false, FX=false;
+/* phones and small-memory devices kill pages that hold too much GPU memory ("A problem repeatedly occurred"):
+   they get pixel ratio ≤1.5, a 2048 shadow map and no post-processing buffers */
+var LOWMEM=(function(){
+  try{
+    var q=new URLSearchParams(location.search).get("quality"); if(q==="low") return true; if(q==="high") return false;
+    var ua=navigator.userAgent||"";
+    if(/iPhone|iPad|iPod|Android|Mobile/i.test(ua)) return true;
+    if(navigator.maxTouchPoints>1 && /Macintosh/.test(ua)) return true;             /* iPadOS reports itself as a Mac */
+    if(navigator.deviceMemory && navigator.deviceMemory<=4) return true;
+    return Math.min(screen.width,screen.height)<700;
+  }catch(e){ return false; }
+})();   /* FX = post-processing (ambient occlusion + SMAA) */
 var GRAIN_W=760, GRAIN_H=1150;
 
 /* ── cupboard types ── */
@@ -1459,18 +1471,20 @@ var GL=(function(){
   function render(){ if(composer) composer.render(); else renderer.render(scene,camera); }
   /* ── post-processing: screen-space ambient occlusion (contact shadows in every joint) + SMAA ── */
   function fxInit(){
-    if(!ok || composer || !(window.THREE && THREE.EffectComposer && THREE.SSAOPass)) return false;
+    if(LOWMEM || !ok || composer || !(window.THREE && THREE.EffectComposer)) return false;
+    var wantSSAO=(typeof PARAMS!=="undefined" && PARAMS.get("ssao")==="1") && !!THREE.SSAOPass;
     var size=renderer.getDrawingBufferSize(new THREE.Vector2());
     composer=new THREE.EffectComposer(renderer);
     composer.renderTarget1.texture.encoding=THREE.sRGBEncoding; composer.renderTarget2.texture.encoding=THREE.sRGBEncoding;
     composer.addPass(new THREE.RenderPass(scene,camera));
-    ssao=new THREE.SSAOPass(scene,camera,size.x,size.y);
-    ssao.kernelRadius=70; ssao.minDistance=0.00025; ssao.maxDistance=0.009;
-    /* the shadow-catcher floor is not a surface to occlude against: keep it out of the normal/depth passes */
-    var ro=ssao.renderOverride.bind(ssao);
-    ssao.renderOverride=function(){ var fv=floor.visible; floor.visible=false; try{ ro.apply(null,arguments); } finally { floor.visible=fv; } };
-    ssao.enabled=(typeof PARAMS!=="undefined" && PARAMS.get("ssao")==="1");   /* off by default: it blackens slim glass profiles; SMAA + the light-room environment carry the realism */
-    composer.addPass(ssao);
+    if(wantSSAO){                                     /* off by default: it blackens slim glass profiles and costs ~6 full-screen buffers */
+      ssao=new THREE.SSAOPass(scene,camera,size.x,size.y);
+      ssao.kernelRadius=70; ssao.minDistance=0.00025; ssao.maxDistance=0.009;
+      /* the shadow-catcher floor is not a surface to occlude against: keep it out of the normal/depth passes */
+      var ro=ssao.renderOverride.bind(ssao);
+      ssao.renderOverride=function(){ var fv=floor.visible; floor.visible=false; try{ ro.apply(null,arguments); } finally { floor.visible=fv; } };
+      composer.addPass(ssao);
+    }
     if(THREE.SMAAPass){ smaa=new THREE.SMAAPass(size.x,size.y); composer.addPass(smaa); }
     return true;
   }
@@ -1494,9 +1508,16 @@ var GL=(function(){
   }
   function init(){
     if(!window.THREE) return false;
-    try{ renderer=new THREE.WebGLRenderer({antialias:true,alpha:true,powerPreference:"high-performance"}); }
+    try{ renderer=new THREE.WebGLRenderer({antialias:true,alpha:true,powerPreference:LOWMEM?"default":"high-performance"}); }
     catch(e){ return false; }
-    renderer.setPixelRatio(Math.min(2,window.devicePixelRatio||1));
+    renderer.setPixelRatio(Math.min(LOWMEM?1.5:2,window.devicePixelRatio||1));
+    renderer.domElement.addEventListener("webglcontextlost",function(e){
+      e.preventDefault(); ok=false;
+      if(typeof postUp==="function" && EMBED) postUp({event:"error",reason:"context-lost"});
+      else if(typeof toast==="function") toast("The 3D view was reset by the browser — reloading…");
+      if(!EMBED) setTimeout(function(){ location.reload(); },1500);
+    },false);
+    renderer.domElement.addEventListener("webglcontextrestored",function(){ location.reload(); },false);
     renderer.outputEncoding=THREE.sRGBEncoding;
     renderer.toneMapping=THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure=(NEO||FX)?0.96:1.02;
@@ -1514,7 +1535,7 @@ var GL=(function(){
     if(EMBED) camera.far=40000;
     keyL=new THREE.DirectionalLight(0xfff3e4,NEO?1.55:1.45);
     keyL.position.set(-1700,3400,2700); keyL.castShadow=true;
-    keyL.shadow.mapSize.set(4096,4096);
+    keyL.shadow.mapSize.set(LOWMEM?2048:4096,LOWMEM?2048:4096);
     var sc=keyL.shadow.camera; sc.left=-3400; sc.right=3400; sc.top=3400; sc.bottom=-3400; sc.near=200; sc.far=14000;
     keyL.shadow.bias=-0.0005; keyL.shadow.normalBias=3; keyL.shadow.radius=2;
     scene.add(keyL); scene.add(keyL.target);
@@ -2067,6 +2088,10 @@ var GL=(function(){
   function handlesSet(list,bed){
     if(!ok) return;
     if(!hGroup){ hGroup=new THREE.Group(); scene.add(hGroup); }
+    hGroup.traverse(function(o){
+      if(o.geometry) o.geometry.dispose();
+      if(o.material){ if(o.material.map) o.material.map.dispose(); o.material.dispose(); }
+    });
     while(hGroup.children.length) hGroup.remove(hGroup.children[0]);
     hMeshes={}; hSprites={};
     if(bed){ var bs=labelSprite(bed.name+" "+bed.w+"×"+bed.l); bs.position.set(bed.x,320,bed.z); bs.scale.multiplyScalar(1.15); hGroup.add(bs); }
@@ -2121,7 +2146,14 @@ var GL=(function(){
     }
     return out;
   }
-  function clearSelect(){ if(selected && selectedMats){ selected.material=selectedMats; } selected=null; selectedMats=null; }
+  function clearSelect(){
+    if(selected && selectedMats){
+      var hl=Array.isArray(selected.material)?selected.material:[selected.material];
+      hl.forEach(function(m){ if(m && m.dispose) m.dispose(); });
+      selected.material=selectedMats;
+    }
+    selected=null; selectedMats=null;
+  }
   function highlight(m){
     clearSelect(); selected=m; selectedMats=m.material;
     var mats=Array.isArray(m.material)?m.material:[m.material];
@@ -2260,7 +2292,7 @@ var GL=(function(){
     });
     return out;
   }
-  return {init:init,show:show,frame:frame,apply:apply,debug:debug,toggleAll:toggleAll,settle:settle,pick:pick,pickPanel:pickPanel,clearSelect:function(){ clearSelect(); render(); },fxInit:fxInit,fxToggle:fxToggle,setDoors:function(t){ for(var id in doors){ var d=doors[id]; d.t=Math.max(0,Math.min(1,t))*(d.target||1); if(!d.target){ d.req=1; resolve(); d.t=Math.max(0,Math.min(1,t))*d.target; } applyDoor(d); } render(); },setExplode:function(t){ if(!xItems) explodeSetup(); xT=t; xSet(t); },handlesSet:handlesSet,plateSet:plateSet,handleAt:handleAt,floorPoint:floorPoint,thumb:thumb,snapshot:snapshot,explode:explode,assemble:assemble,get exploded(){ return xT>0.5; },get fx(){ return !!composer; },lights:function(){ var n=[]; if(scene) scene.traverse(function(o){ if(o.isLight) n.push(o.type+":"+o.intensity); }); return n; },get ok(){ return ok; }};
+  return {init:init,show:show,frame:frame,apply:apply,debug:debug,toggleAll:toggleAll,settle:settle,pick:pick,pickPanel:pickPanel,clearSelect:function(){ clearSelect(); render(); },fxInit:fxInit,fxToggle:fxToggle,setDoors:function(t){ for(var id in doors){ var d=doors[id]; d.t=Math.max(0,Math.min(1,t))*(d.target||1); if(!d.target){ d.req=1; resolve(); d.t=Math.max(0,Math.min(1,t))*d.target; } applyDoor(d); } render(); },setExplode:function(t){ if(!xItems) explodeSetup(); xT=t; xSet(t); },handlesSet:handlesSet,plateSet:plateSet,handleAt:handleAt,floorPoint:floorPoint,thumb:thumb,snapshot:snapshot,explode:explode,assemble:assemble,get exploded(){ return xT>0.5; },get fx(){ return !!composer; },get lowmem(){ return LOWMEM; },memory:function(){ return ok?{geometries:renderer.info.memory.geometries,textures:renderer.info.memory.textures,pixelRatio:renderer.getPixelRatio(),shadow:keyL?keyL.shadow.mapSize.x:0}:null; },lights:function(){ var n=[]; if(scene) scene.traverse(function(o){ if(o.isLight) n.push(o.type+":"+o.intensity); }); return n; },get ok(){ return ok; }};
 })();
 
 /* ═══════════════════════════════════════════════════════════════
@@ -4515,7 +4547,8 @@ FX = PARAMS.get("fx")==="1" || PARAMS.get("theme")==="neo";
 /* post-processing lives in three's examples (UMD builds on jsdelivr); loaded in order, failures tolerated */
 function loadFX(cb){
   var base="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/";
-  var files=["shaders/CopyShader.js","postprocessing/Pass.js","postprocessing/ShaderPass.js","postprocessing/EffectComposer.js","postprocessing/RenderPass.js","math/SimplexNoise.js","shaders/SSAOShader.js","postprocessing/SSAOPass.js","shaders/SMAAShader.js","postprocessing/SMAAPass.js"];
+  var files=["shaders/CopyShader.js","postprocessing/Pass.js","postprocessing/ShaderPass.js","postprocessing/EffectComposer.js","postprocessing/RenderPass.js","shaders/SMAAShader.js","postprocessing/SMAAPass.js"];
+  if(PARAMS.get("ssao")==="1") files.push("math/SimplexNoise.js","shaders/SSAOShader.js","postprocessing/SSAOPass.js");
   (function next(i){ if(i>=files.length){ cb(); return; } var s=document.createElement("script"); s.src=base+files[i]; s.onload=function(){ next(i+1); }; s.onerror=function(){ next(i+1); }; document.head.appendChild(s); })(0);
 }
 var tourOn=false, spinOn=false;
@@ -4573,7 +4606,7 @@ renderRail();
 renderAll();
 loadThree(function(){
   if(GL.init()){ fit(); buildScene(); }
-  if(FX && GL.ok) loadFX(function(){ if(GL.fxInit()) camApply(); });
+  if(FX && GL.ok && !LOWMEM) loadFX(function(){ if(GL.fxInit()) camApply(); });
   if(EMBED){
     cam.yaw=ROOM.walls?-12:-30; cam.pitch=ROOM.walls?-8:-9; cam.zoom=0.06; fit(); camApply();
     postUp({event:"ready",rooms:NEO_ROOMS.map(function(r){ return {id:r.id,name:r.name,blurb:r.blurb,units:r.units.map(function(x){ return x.label; })}; }),finishes:NEO_FINISHES.map(function(f){ return {id:f.id,name:f.name}; })});
