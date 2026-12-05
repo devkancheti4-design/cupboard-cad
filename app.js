@@ -2178,7 +2178,9 @@ var GL=(function(){
     }
     var r=stage.getBoundingClientRect(), aspect=(r.width&&r.height)?r.width/r.height:1.6;
     var t=Math.tan(camera.fov*Math.PI/360);
-    var dH=(size.y*1.06)/(2*t), dW=(Math.hypot(size.x,size.z)*0.78)/(2*t*aspect);
+    /* width seen at the default ~30° yaw: the diagonal under-reads it, which only matters on portrait screens */
+    var spanW=aspect<1?Math.max(Math.hypot(size.x,size.z)*0.78,size.x*0.87+size.z*0.5):Math.hypot(size.x,size.z)*0.78;
+    var dH=(size.y*1.06)/(2*t), dW=(spanW*1.04)/(2*t*aspect);
     var k = ROOM.id ? 1.16 : (U().ctype==="kitchen") ? 1.34 : /^(tv|crockery|dresser)$/.test(U().ctype||"") ? 1.18 : 1.12;      /* a kitchen wants air around it */
     dist=Math.max(dH,dW)*k+size.z*0.5;
   }
